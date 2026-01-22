@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - Role-Based Authentication</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="container">
+        <div class="dashboard">
+            <div class="header">
+                <h1>Dashboard</h1>
+                <div class="user-info">
+                    <div class="user-avatar" id="userAvatar">U</div>
+                    <div>
+                        <div id="userName">Loading...</div>
+                        <span class="role-badge" id="userRole">user</span>
+                    </div>
+                    <button class="btn btn-secondary" onclick="logout()">Logout</button>
+                </div>
+            </div>
+            
+            <div id="alert" class="alert alert-success hidden"></div>
+            
+            <!-- Admin Section -->
+            <div id="adminSection" class="hidden">
+                <h2>User Management</h2>
+                <button class="btn mb-2" onclick="showCreateUserForm()">Create New User</button>
+                
+                <div id="createUserForm" class="hidden">
+                    <h3>Create User</h3>
+                    <form id="newUserForm">
+                        <div class="form-group">
+                            <label for="newEmail">Email</label>
+                            <input type="email" id="newEmail" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="newFullName">Full Name</label>
+                            <input type="text" id="newFullName" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="newRole">Role</label>
+                            <select id="newRole" required>
+                                <option value="user">User</option>
+                                <option value="manager">Manager</option>
+                                <option value="admin">Admin</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="newPassword">Password</label>
+                            <input type="password" id="newPassword" required>
+                        </div>
+                        <button type="submit" class="btn">Create User</button>
+                        <button type="button" class="btn btn-secondary" onclick="hideCreateUserForm()">Cancel</button>
+                    </form>
+                </div>
+                
+                <h3>All Users</h3>
+                <table class="users-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Email</th>
+                            <th>Full Name</th>
+                            <th>Role</th>
+                            <th>Status</th>
+                            <th>Created</th>
+                        </tr>
+                    </thead>
+                    <tbody id="usersTableBody">
+                        <tr>
+                            <td colspan="6">Loading users...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            
+            <!-- Manager Section -->
+            <div id="managerSection" class="hidden">
+                <h2>Manager Dashboard</h2>
+                <p>Welcome to the manager dashboard. You have limited administrative privileges.</p>
+            </div>
+            
+            <!-- User Section -->
+            <div id="userSection" class="hidden">
+                <h2>User Dashboard</h2>
+                <p>Welcome to your personal dashboard.</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentUser = null;
+        
+        async function loadDashboard() {
+            try {
+                // Check if token is in URL (from Google OAuth) or localStorage
+                const urlParams = new URLSearchParams(window.location.search);
+                const urlToken = urlParams.get('token');
+                const storageToken = localStorage.getItem('access_token');
+                
+                console.log('=== Dashboard Token Debug ===');
+                console.log('URL Token:', urlToken);
+                console.log('Storage Token:', storageToken);
+                
+                let token = urlToken || storageToken;
+                
+                // If token is in URL, store it in localStorage
+                if (urlToken && !storageToken) {
+                    localStorage.setItem('access_token', urlToken);
+                    console.log('Stored URL token in localStorage');
+                    // Clean up URL
+                    window.history.replaceState({}, document.title, window.location.pathname);
+                }
+                
+                console.log('Final Token:', token);
+                console.log('Token length:', token ? token.length : 'No token');
+                
+                if (!token) {
+                    console.log('No token found, redirecting to login');
+                    window.location.href = '/';
+                    return;
+                }
+                
+                const response = await fetch('/users/me', {
+                    headers: {
+                        'Authorization': `Bearer ${token}`
+                    }
+                });
+                
+                console.log('User info response status:', response.status);
+                
+                if (response.ok) {
+                    currentUser = await response.json();
+                    console.log('Current user data:', currentUser);
+                    console.log('User role:', currentUser.role);
+                    console.log('User role type:', typeof currentUser.role);
+                    updateUI();
+                    loadUsers();
+                } else {
+                    console.log('Failed to get user info:', response.status, response.statusText);
+                    logout();
+                }
+            } catch (error) {
+                logout();
+            }
+        }
+        
+        function updateUI() {
+            document.getElementById('userName').textContent = currentUser.full_name;
+            document.getElementById('userAvatar').textContent = currentUser.full_name.charAt(0).toUpperCase();
+            
+            const roleElement = document.getElementById('userRole');
+            roleElement.textContent = currentUser.role;
+            roleElement.className = `role-badge role-${currentUser.role}`;
+            
+            // Show appropriate section based on role
+            document.getElementById('adminSection').classList.add('hidden');
+            document.getElementById('managerSection').classList.add('hidden');
+            document.getElementById('userSection').classList.add('hidden');
+            
+            if (currentUser.role === 'admin') {
+                document.getElementById('adminSection').classList.remove('hidden');
+            } else if (currentUser.role === 'manager') {
+                document.getElementById('managerSection').classList.remove('hidden');
+            } else {
+                document.getElementById('userSection').classList.remove('hidden');
+            }
+        }
+        
+        async function loadUsers() {
+            if (currentUser.role !== 'admin') return;
+            
+            try {
+                const token = localStorage.getItem('access_token');
+                const response = await fetch('/admin/users', {
+                    headers: {
+                        'Authorization': `Bearer ${token}`
+                    }
+                });
+                
+                if (response.ok) {
+                    const users = await response.json();
+                    displayUsers(users);
+                }
+            } catch (error) {
+                console.error('Failed to load users:', error);
+            }
+        }
+        
+        function displayUsers(users) {
+            const tbody = document.getElementById('usersTableBody');
+            tbody.innerHTML = '';
+            
+            users.forEach(user => {
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td>${user.id}</td>
+                    <td>${user.email}</td>
+                    <td>${user.full_name}</td>
+                    <td><span class="role-badge role-${user.role}">${user.role}</span></td>
+                    <td>${user.is_active ? 'Active' : 'Inactive'}</td>
+                    <td>${new Date(user.created_at).toLocaleDateString()}</td>
+                `;
+                tbody.appendChild(row);
+            });
+        }
+        
+        function showCreateUserForm() {
+            document.getElementById('createUserForm').classList.remove('hidden');
+        }
+        
+        function hideCreateUserForm() {
+            document.getElementById('createUserForm').classList.add('hidden');
+            document.getElementById('newUserForm').reset();
+        }
+        
+        document.getElementById('newUserForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const token = localStorage.getItem('access_token');
+            console.log('=== User Creation Debug ===');
+            console.log('Token from localStorage:', token);
+            console.log('Current user:', currentUser);
+            console.log('Current user role:', currentUser ? currentUser.role : 'No user');
+            
+            const userData = {
+                email: document.getElementById('newEmail').value,
+                full_name: document.getElementById('newFullName').value,
+                role: document.getElementById('newRole').value,
+                password: document.getElementById('newPassword').value
+            };
+            
+            console.log('User data to create:', userData);
+            
+            try {
+                const response = await fetch('/users/', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`
+                    },
+                    body: JSON.stringify(userData)
+                });
+                
+                console.log('Create user response status:', response.status);
+                console.log('Create user response headers:', response.headers);
+                
+                const responseText = await response.text();
+                console.log('Create user response body:', responseText);
+                
+                if (response.ok) {
+                    showAlert('User created successfully!');
+                    hideCreateUserForm();
+                    loadUsers();
+                } else {
+                    const error = JSON.parse(responseText);
+                    showAlert(error.detail || 'Failed to create user', 'error');
+                }
+            } catch (error) {
+                console.log('Network error:', error);
+                showAlert('Network error. Please try again.', 'error');
+            }
+        });
+        
+        function showAlert(message, type = 'success') {
+            const alert = document.getElementById('alert');
+            alert.textContent = message;
+            alert.className = `alert alert-${type}`;
+            alert.classList.remove('hidden');
+            
+            setTimeout(() => {
+                alert.classList.add('hidden');
+            }, 5000);
+        }
+        
+        function logout() {
+            localStorage.removeItem('access_token');
+            window.location.href = '/';
+        }
+        
+        // Load dashboard on page load
+        loadDashboard();
+    </script>
+</body>
+</html>

@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login - Role-Based Authentication</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="auth-container">
+        <div class="auth-card">
+            <h2>Login</h2>
+            
+            <div id="alert" class="alert alert-error hidden"></div>
+            
+            <form id="loginForm">
+                <div class="form-group">
+                    <label for="email">Email</label>
+                    <input type="email" id="email" name="email" required>
+                </div>
+                
+                <div class="form-group">
+                    <label for="password">Password</label>
+                    <input type="password" id="password" name="password" required>
+                </div>
+                
+                <button type="submit" class="btn">Login</button>
+            </form>
+            
+            <div class="text-center mt-2">
+                <p>or</p>
+            </div>
+            
+            <button id="googleLogin" class="btn btn-google">
+                Login with Google (Superadmin Only)
+            </button>
+        </div>
+    </div>
+
+    <script>
+        document.getElementById('loginForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const formData = new FormData();
+            formData.append('username', document.getElementById('email').value);
+            formData.append('password', document.getElementById('password').value);
+            
+            try {
+                const response = await fetch('/token', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    localStorage.setItem('access_token', data.access_token);
+                    window.location.href = '/dashboard';
+                } else {
+                    const error = await response.json();
+                    showAlert(error.detail || 'Login failed');
+                }
+            } catch (error) {
+                showAlert('Network error. Please try again.');
+            }
+        });
+        
+        document.getElementById('googleLogin').addEventListener('click', async () => {
+            try {
+                const response = await fetch('/auth/google');
+                const data = await response.json();
+                window.location.href = data.auth_url;
+            } catch (error) {
+                showAlert('Failed to initiate Google login');
+            }
+        });
+        
+        function showAlert(message) {
+            const alert = document.getElementById('alert');
+            alert.textContent = message;
+            alert.classList.remove('hidden');
+            
+            setTimeout(() => {
+                alert.classList.add('hidden');
+            }, 5000);
+        }
+        
+        // Check if redirected from Google OAuth with token
+        const urlParams = new URLSearchParams(window.location.search);
+        const token = urlParams.get('token');
+        const error = urlParams.get('error');
+        
+        if (token) {
+            localStorage.setItem('access_token', token);
+            window.location.href = '/dashboard';
+        } else if (error) {
+            showAlert(decodeURIComponent(error));
+        }
+    </script>
+</body>
+</html>
